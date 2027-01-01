@@ -1,0 +1,24 @@
+{
+ "name": "gemini_test_stability",
+ "date": "2026-11-07T23:39:46",
+ "git_commit": "a1d8b49",
+ "dataset": "evals/datasets/test.jsonl",
+ "split": "test",
+ "n_samples": 40,
+ "difficulty_filter": null,
+ "ids_file": "evals/results/gemini_test_stability/ids.json",
+ "systems": [
+  "full"
+ ],
+ "repeats": 3,
+ "seed": 42,
+ "provider": "gemini",
+ "model": "gemini-3.8-flash",
+ "thinking_level": "low",
+ "tool_backend": "mock",
+ "judge": {
+  "provider": "openai",
+  "model": "gpt-6.1-sol"
+ },
+ "mock": false
+}

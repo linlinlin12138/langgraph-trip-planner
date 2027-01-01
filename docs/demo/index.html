@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>行程规划智能体回放</title>
+<meta name="claude:search" content="一个多智能体旅行规划系统的回放页面：选一个例子，对比完整系统、去掉回退和一次生成三种做法产出的行程、路线图和是否通过硬约束。风格像一张测绘地图，路线用品红色标在浅蓝底图上。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--land:light-dark(#fbfbf2,#0d1c24);--sea:light-dark(#bfe3ee,#123140);--ink:light-dark(#13242e,#e6eef0);--soft:light-dark(#4d5f68,#9fb3ba);
+--brown:light-dark(#a8551b,#e0955c);--route:light-dark(#d6127e,#ff4fa8);--line:light-dark(#d9d6c4,#24414f);--panel:light-dark(#ffffff,#112631);
+--ok:light-dark(#11775a,#4fd1a5);--bad:light-dark(#b42318,#ff7a6e);--faint:light-dark(#efece0,#18323f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--land);color:var(--ink);font:16px/1.55 Overpass,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4vw,44px);font-weight:800}
+h2{font-size:clamp(24px,3vw,34px);font-weight:800;margin-bottom:14px}
+h3{font-size:18px;font-weight:800;margin-bottom:6px}
+p{margin:0 0 10px;max-width:68ch}
+.band{padding-block:clamp(26px,4vw,52px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.sea{background:var(--sea)}
+.eyebrow{font-size:13px;letter-spacing:.06em;color:var(--brown);font-weight:600;margin-bottom:6px}
+.tagline{font-size:clamp(16px,1.6vw,19px);margin-top:10px;max-width:46em}
+.flow{list-style:none;padding:0;margin:20px 0 0;display:flex;flex-wrap:wrap;gap:10px 0;align-items:stretch}
+.flow li{display:flex;align-items:center}
+.flow li>b,.flow li>span{display:block}
+.flow li{flex-direction:column;align-items:flex-start;justify-content:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-right:26px;position:relative}
+.flow li:not(:last-child)::after{content:"→";position:absolute;right:-21px;top:50%;transform:translateY(-50%);color:var(--soft);font-weight:700}
+.flow b{font-size:15px;font-weight:700}.flow span{font-size:12px;color:var(--soft)}
+.flow li.loop{border-color:var(--route)}.flow li.loop span{color:var(--route)}
+@media(max-width:640px){.flow{gap:8px 0}.flow li{padding:6px 9px;margin-right:20px}.flow li:not(:last-child)::after{right:-16px}.figs{gap:14px 28px}}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:8px;background:var(--ink);color:var(--land);text-decoration:none;font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+.label{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--brown);margin-bottom:4px}
+.req{background:var(--faint);border-radius:10px 10px 10px 2px;padding:10px 14px}
+.lead{color:var(--soft);font-size:16px;margin-top:8px}
+.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:22px}
+.fig{max-width:15em}.fig b{display:block;font-size:clamp(28px,3vw,36px);font-weight:800;line-height:1.05}
+.fig span{color:var(--soft);font-size:14px}
+.fig.hot b{color:var(--route)}
+.sub{color:var(--soft);font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+button,select{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 12px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.stories{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.stories button{width:100%;text-align:left;line-height:1.4}
+.stories button[aria-pressed=true]{border-color:var(--route);box-shadow:inset 4px 0 0 var(--route)}
+details{margin-top:12px}summary{cursor:pointer;color:var(--soft);min-height:36px;display:flex;align-items:center}
+.req{font-size:17px;margin:0 0 6px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
+.tabs button{display:flex;align-items:center;gap:8px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--land);border-color:var(--ink)}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+.map{background:var(--sea);border-radius:10px;overflow:hidden;margin-top:12px}
+.map svg{display:block;width:100%;height:clamp(260px,36vw,380px)}
+.days{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.days button{min-height:36px;padding:4px 10px;font-size:14px}
+.days button[aria-pressed=true]{border-color:var(--route);color:var(--route);font-weight:600}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:12px 0 16px}
+.big{font-size:26px;font-weight:800;line-height:1.15}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.meter{height:10px;border-radius:5px;background:var(--faint);overflow:hidden;margin:6px 0 4px}
+.meter i{display:block;height:100%;background:var(--brown)}
+.meter i.over{background:var(--bad)}
+ol.acts{list-style:none;margin:0;padding:0}
+ol.acts li{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:baseline}
+ol.acts li.warn{background:light-dark(#fff0ee,#3a1c1a);padding-inline:6px;border-radius:6px}
+ol.acts .t{color:var(--soft);font-variant-numeric:tabular-nums;font-size:14px}
+ol.acts .c{font-variant-numeric:tabular-nums;color:var(--soft);font-size:14px;white-space:nowrap}
+.num{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--route);color:#fff;font-size:12px;font-weight:700;margin-right:6px}
+.num.meal{background:var(--brown)}
+.bars{display:grid;gap:10px;max-width:640px}
+.bar{display:grid;grid-template-columns:minmax(80px,120px) minmax(0,1fr) 58px;gap:10px;align-items:center}
+.bar .tr{height:26px;background:var(--faint);border-radius:4px;overflow:hidden}
+.bar .tr i{display:block;height:100%;background:var(--brown)}
+.bar .tr i.hi{background:var(--route)}
+.bar .v{font-variant-numeric:tabular-nums;text-align:right;font-weight:700}
+.why{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px;margin-top:26px}
+.why b{display:block;font-size:30px;font-weight:800;line-height:1.1;color:var(--route)}
+.loading{padding:40px 0;color:var(--soft)}
+footer p{font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-block:clamp(22px,3.4vw,40px)">
+ <div class="wrap">
+  <p class="eyebrow">个人项目 · LangGraph 多智能体 · Python</p>
+  <h1>旅行规划智能体</h1>
+  <p class="tagline">用户一句话说需求，系统给出能直接照着走的逐天行程。预算、开放时间、饮食限制由代码校验，不通过就自动回退重排。</p>
+  <ol class="flow" aria-label="系统流程">
+   <li><b>需求抽取</b><span>缺字段就追问</span></li>
+   <li><b>检索</b><span>ReAct + MCP 工具</span></li>
+   <li><b>用户挑选</b><span>酒店、景点、餐厅</span></li>
+   <li><b>逐天排程</b><span>结构化输出</span></li>
+   <li><b>预算核算</b><span>按目录价格修复</span></li>
+   <li class="loop"><b>规则校验</b><span>不通过就回退重排</span></li>
+   <li><b>行程 + 记忆</b><span>下次沿用偏好</span></li>
+  </ol>
+  <div class="figs" id="figs"></div>
+  <p class="actions"><a class="btn" href="https://github.com/linlinlin12138/langgraph-trip-planner" target="_blank" rel="noopener">GitHub 代码</a><a class="btn ghost" href="#try">看一个例子 ↓</a></p>
+ </div>
+</header>
+
+<section class="band sea" id="try">
+ <div class="wrap"><h2>看它怎么规划</h2><p class="sub" style="margin:-6px 0 16px">以下是 Gemini 3.8 Flash 在测试集上的真实运行记录回放，页面本身不调用模型。</p></div>
+ <div class="wrap grid">
+  <div class="panel">
+   <h3>选一个例子</h3>
+   <ul class="stories" id="stories"></ul>
+   <details><summary>从全部 140 条里选</summary><select id="pick" aria-label="选择测试请求"></select></details>
+  </div>
+  <div class="panel" id="view"><p class="loading" id="loading">正在载入运行记录…</p></div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>为什么要拆成多步、加校验回退</h2><p class="sub" style="margin:-6px 0 14px">三种做法用同一个模型、同一份目录。差距几乎都在预算紧的困难请求上。</p>
+  <div class="bars" id="hardbars"></div>
+  <div class="why" id="why"></div>
+ </div>
+</section>
+
+<footer class="band sea">
+ <div class="wrap">
+  <p>硬约束由代码判定：预算（按目录价格核算）、开放时间、饮食限制、必去景点、日期天数、地点必须在目录里。“一次生成”在上下文里拿到目的地的完整目录，只调用一次模型。请求由模板生成，目录固定，每组跑 1 次。路线图只画坐标和先后顺序。完整评测见仓库 docs/EVAL.md：github.com/linlinlin12138/langgraph-trip-planner</p>
+ </div>
+</footer>
+
+<script>
+{
+const SYS={full:'完整系统',no_revision:'去掉回退',baseline_catalog:'一次生成'};
+const NOTE={full:'抽取 → 检索 → 逐天排程 → 预算修复 → 校验，不过就回退重排',no_revision:'同一流程只生成一版，不回退',baseline_catalog:'一次调用模型，上下文里给完整目录，不校验'};
+const VIOL={over_budget:'超预算',closed:'排进了闭馆时间',dietary:'违反饮食限制',wrong_date:'日期不对',unknown_ref:'用了目录外的地点',must_visit:'漏了必去景点',missing_day:'缺天'};
+const DIFF={easy:'简单',medium:'中等',hard:'困难'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yuan=x=>x==null?'—':Math.round(x).toLocaleString('zh-CN')+' 元';
+const bar=(l,v,max,t,hi)=>`<div class="bar"><span>${esc(l)}</span><span class="tr"><i class="${hi?'hi':''}" style="width:${Math.min(100,v/max*100)}%"></i></span><span class="v">${esc(t)}</span></div>`;
+let D=null,byId={},cur={id:null,sys:'full',day:0},mapRO=null;
+
+function intro(){
+  const s=D.summary.systems;
+  const hb=s.full.by_diff.hard,hc=s.baseline_catalog.by_diff.hard;
+  $('figs').innerHTML=[[s.full.pass+'%','测试集 140 条请求，硬约束通过率',1],[`+${(s.full.pass-s.baseline_catalog.pass).toFixed(1)}`,`百分点，比一次调用模型（${s.baseline_catalog.pass}%）`],[`${hb[0]}/${hb[1]}`,`预算紧的困难请求通过（一次调用：${hc[0]}/${hc[1]}）`]]
+    .map(([n,t,h])=>`<div class="fig ${h?'hot':''}"><b>${n}</b><span>${t}</span></div>`).join('');
+  $('stories').innerHTML=D.featured.map(f=>`<li><button data-id="${esc(f.id)}" aria-pressed="false">${esc(f.story)}</button></li>`).join('');
+  $('pick').innerHTML=D.samples.map(s=>`<option value="${esc(s.id)}">${esc(s.id)} · ${DIFF[s.difficulty]} · ${esc(s.gold.hard.destination)} ${s.gold.hard.days} 天</option>`).join('');
+  const h=k=>s[k].by_diff.hard;
+  $('hardbars').innerHTML=`<p class="sub">困难请求（34 条可行）通过数</p>`+Object.keys(SYS).map(k=>bar(SYS[k],h(k)[0],h(k)[1],`${h(k)[0]}/${h(k)[1]}`,k==='full')).join('')+
+    `<p class="sub">简单和中等请求上，完整系统 ${s.full.by_diff.easy[0]+s.full.by_diff.medium[0]}/${s.full.by_diff.easy[1]+s.full.by_diff.medium[1]}，一次生成 ${s.baseline_catalog.by_diff.easy[0]+s.baseline_catalog.by_diff.medium[0]}/${s.baseline_catalog.by_diff.easy[1]+s.baseline_catalog.by_diff.medium[1]}。</p>`;
+  const f=D.summary.flips[0],jp=D.summary.judge_pair.full_vs_base,bv=s.baseline_catalog.viol;
+  $('why').innerHTML=[
+    [`${f[2]} : ${f[3]}`,'回退救回的请求和改坏的请求。它从没把能过的行程改坏。'],
+    [`${bv.over_budget||0} / ${bv.closed||0}`,'一次生成的超预算 / 闭馆次数。拿到目录后它也不编造地点，输在约束上。'],
+    [`+${jp.d}`,`通过的行程里，一次生成的质量分反而略高（${jp.n} 条配对，95% CI ${jp.ci.join('–')}）。`]
+  ].map(([n,t])=>`<div><b>${n}</b><p class="sub">${t}</p></div>`).join('');
+}
+
+function show(id,sys){
+  if(!byId[id])id=D.featured[0].id;
+  cur={id,sys:sys||'full',day:0};
+  if(location.hash.slice(1)!==id)history.replaceState(null,'','#'+id);
+  $('pick').value=id;
+  document.querySelectorAll('#stories button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===id));
+  render();
+}
+
+function stops(day){let n=0;return day.acts.map(a=>{const p=D.catalog[a[4]];return p&&(a[2]==='attraction'||a[2]==='meal')?{a,p,i:++n}:null}).filter(Boolean)}
+
+function render(){
+  const s=byId[cur.id],g=s.gold.hard,r=s.runs[cur.sys],days=r.plan?r.plan.days:[];
+  const over=r.total!=null&&r.total>g.budget_total;
+  let v;
+  if(r.pass)v=`<div class="big ok">通过全部硬约束</div>`;
+  else if(r.infeasible)v=`<div class="big ${s.feasible?'bad':'ok'}">判定预算不够</div><div class="sub">${s.feasible?'其实够（最低可行花费 '+yuan(s.min_cost)+'）：误判':'确实不够（最低可行花费 '+yuan(s.min_cost)+'）：识别正确'}</div>`;
+  else v=`<div class="big bad">没通过：${r.viol.map(x=>VIOL[x]||x).join('、')}</div>${r.closed.length?`<div class="sub">${r.closed.map(esc).join('<br>')}</div>`:''}`;
+  const hotel=r.plan&&r.plan.hotel?D.catalog[r.plan.hotel]:null;
+  $('view').innerHTML=`<div class="label">用户输入</div><p class="req">${esc(s.text)}</p>
+   <div class="label" style="margin-top:16px">系统输出 · 切换三种做法对比</div>
+   <div class="tabs" role="tablist" style="margin-top:4px">${Object.keys(SYS).map(k=>`<button role="tab" data-sys="${k}" aria-selected="${k===cur.sys}"><span class="dot ${s.runs[k].pass||(!s.feasible&&s.runs[k].infeasible)?'ok':'bad'}"></span>${SYS[k]}</button>`).join('')}</div>
+   <p class="sub">${NOTE[cur.sys]}${r.rev?`。这次回退了 ${r.rev} 次`:''}</p>
+   <div class="verdict"><div>${v}</div>
+    <div><div class="sub">花费（按目录价格）</div><div class="big ${over?'bad':''}">${yuan(r.total)}</div>
+    <div class="meter"><i class="${over?'over':''}" style="width:${r.total?Math.min(100,r.total/g.budget_total*100):0}%"></i></div><div class="sub">预算 ${yuan(g.budget_total)}</div></div></div>
+   ${days.length?`<div class="days">${days.map((d,i)=>`<button data-day="${i}" aria-pressed="${i===cur.day}">第 ${i+1} 天</button>`).join('')}</div>
+    <div class="map"><svg id="mapsvg" role="img" aria-label="当天去的地点和先后顺序"></svg></div><ol class="acts" id="acts"></ol>`:''}
+   ${r.jt?`<details><summary>Judge 评分 ${r.jt}</summary><p class="sub">丰富度 ${r.judge.richness} · 偏好符合度 ${r.judge.preference_fit} · 合理性 ${r.judge.reasonableness}</p><p class="sub">${esc(r.why)}</p></details>`:''}`;
+  if(days.length){const d=days[cur.day];acts(d,s,r);map(d,hotel)}
+}
+
+function acts(day,s,r){
+  const bad=new Set(r.closed.filter(c=>c.startsWith(day.date)).map(c=>c.split(' ')[1]));
+  const num=new Map(stops(day).map(x=>[x.a,x.i]));
+  $('acts').innerHTML=day.acts.filter(a=>a[2]!=='transit').map(a=>{const [st,en,k,t,,cost]=a;
+    return `<li class="${bad.has(t)?'warn':''}"><span class="t">${st}–${en}</span><span>${num.has(a)?`<span class="num ${k==='meal'?'meal':''}">${num.get(a)}</span>`:''}${esc(t)}${bad.has(t)?' <span class="bad sub">闭馆</span>':''}</span><span class="c">${cost?Math.round(cost)+' 元':''}</span></li>`}).join('');
+}
+
+function map(day,hotel){
+  const svg=$('mapsvg'),st=stops(day);
+  const pts=[...st.map(x=>({lat:x.p.lat,lon:x.p.lon,label:x.a[3],i:x.i,meal:x.a[2]==='meal'})),...(hotel?[{lat:hotel.lat,lon:hotel.lon,label:hotel.n+'（酒店）',h:1}]:[])];
+  const draw=()=>{
+    const W=svg.clientWidth||600,H=svg.clientHeight||340,pad=50;
+    if(!pts.length){svg.innerHTML='';return}
+    const k=Math.cos(pts[0].lat*Math.PI/180),xs=pts.map(p=>p.lon*k),ys=pts.map(p=>p.lat);
+    const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+    const span=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),0.01);
+    const sc=Math.min(W-2*pad,H-2*pad)/span;
+    const P=p=>[W/2+(p.lon*k-cx)*sc,H/2-(p.lat-cy)*sc];
+    const seq=st.map(x=>P(x.p)),path=hotel?[P(hotel),...seq,P(hotel)]:seq;
+    const line=path.length>1?`<polyline points="${path.map(p=>p.map(v=>v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="var(--route)" stroke-width="3" stroke-linejoin="round" stroke-opacity=".8"/>`:'';
+    const xy=pts.map(P),used=[];
+    // a name goes next to its marker only where it has room; crowded markers keep just their number (the list below names them)
+    if(hotel){const [hx,hy]=xy[pts.length-1],wd=13*[...pts[pts.length-1].label].length;used.push([hx-wd/2,hx+wd/2,hy+24])}
+    const marks=pts.map((p,j)=>{const [x,y]=xy[j];const ly=p.h?y+24:y-16,wd=13*[...p.label].length;
+      const an=p.h?'middle':x>W*.72?'end':x<W*.28?'start':'middle',x0=an==='end'?x-wd:an==='start'?x:x-wd/2;
+      const crowded=xy.some((q,m)=>m!==j&&Math.hypot(q[0]-x,q[1]-y)<34)||used.some(u=>x0<u[1]&&x0+wd>u[0]&&Math.abs(u[2]-ly)<18);
+      const show=p.h||!crowded;if(show&&!p.h)used.push([x0,x0+wd,ly]);
+      const lab=show?`<text x="${x}" y="${ly}" text-anchor="${an}" font-size="13" fill="var(--ink)" ${p.h?'font-weight="700"':''} paint-order="stroke" stroke="var(--sea)" stroke-width="4">${esc(p.label)}</text>`:'';
+      return p.h?`<rect x="${x-7}" y="${y-7}" width="14" height="14" rx="3" fill="var(--ink)"/>${lab}`
+        :`<circle cx="${x}" cy="${y}" r="11" fill="${p.meal?'var(--brown)':'var(--route)'}" stroke="var(--land)" stroke-width="2"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${p.i}</text>${lab}`});
+    if(!hotel)marks.push('');
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=line+marks.at(-1)+marks.slice(0,-1).join('');
+  };
+  draw();if(mapRO)mapRO.disconnect();mapRO=new ResizeObserver(draw);mapRO.observe(svg);
+}
+
+async function boot(){
+  const res=await fetch('data.json');const rd=res.body.getReader();const parts=[];let got=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$('loading').textContent=`正在载入运行记录… ${(got/1024).toFixed(0)} KB`}
+  const buf=new Uint8Array(got);let o=0;for(const c of parts){buf.set(c,o);o+=c.length}
+  D=JSON.parse(new TextDecoder().decode(buf));byId=Object.fromEntries(D.samples.map(s=>[s.id,s]));
+  intro();show(location.hash.slice(1)||D.featured[0].id);
+}
+$('stories').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)show(b.dataset.id)});
+$('pick').addEventListener('change',e=>show(e.target.value));
+$('view').addEventListener('click',e=>{const t=e.target.closest('button[data-sys]');if(t){cur.sys=t.dataset.sys;cur.day=0;render();return}
+  const d=e.target.closest('button[data-day]');if(d){cur.day=+d.dataset.day;render()}});
+$('view').addEventListener('keydown',e=>{if(!e.target.matches('[role=tab]')||!/Arrow(Left|Right)/.test(e.key))return;const ks=Object.keys(SYS),i=ks.indexOf(cur.sys);cur.sys=ks[(i+(e.key==='ArrowRight'?1:2))%3];render();document.querySelector(`[data-sys="${cur.sys}"]`)?.focus()});
+addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(D&&byId[id]&&id!==cur.id)show(id)});
+boot().catch(err=>{$('loading').textContent='运行记录载入失败：'+err.message});
+}
+</script>
+</body>
+</html>

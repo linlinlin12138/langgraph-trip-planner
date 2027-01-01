@@ -104,3 +104,70 @@ def test_budget_beats_hotel_tier_preference(make_graph) -> None:  # type: ignore
     hotel_searches = [t for t in out["tool_calls"] if t["name"] == "search_hotels"]
     assert any("tier" not in t["args"] for t in hotel_searches)  # fell back to a price-capped search
     assert out["final"].passed_validation and out["budget"].total <= 4800
+
+
+def test_research_top_up_fills_sparse_categories() -> None:
+    """s020-like: 3 packed days, only 'shopping' searched -> 1 attraction; top-up must fill the plan."""
+    from datetime import date
+
+    from trip_agents.graph.deps import LocalToolExecutor
+    from trip_agents.graph.nodes.research import assemble_bundle, top_up
+    from trip_agents.schemas import TripRequest
+
+    tools = LocalToolExecutor()
+    req = TripRequest.model_validate(
+        {"hard": {"destination": "杭州", "start_date": date(2027, 1, 14), "days": 3, "budget_total": 6000, "travelers": 2,
+                  "dietary_restrictions": ["no_spicy"], "must_visit": ["灵隐寺"]},
+         "soft": {"pace": "packed", "interests": ["shopping"]}}
+    )  # fmt: skip
+    first = tools.call("search_attractions", {"city": "杭州", "categories": ["shopping"]})
+    rest = tools.call("search_restaurants", {"city": "杭州", "dietary": ["no_spicy"], "cuisine": "西湖菜"})
+    results = [{"name": "search_attractions", "data": first.data}, {"name": "search_restaurants", "data": rest.data}]
+    need = 3 * 4 + 2  # packed: 4 per day, + 2 spare
+    assert len(assemble_bundle(results).attractions) < need
+    extra, notes = top_up(results, req, tools)
+    b = assemble_bundle(results + extra)
+    assert len(b.attractions) >= need and len(notes) == 3
+    assert any(a.name == "灵隐寺" for a in b.attractions)  # must-visit looked up by name
+    assert b.restaurants and all("no_spicy" in r.dietary_tags for r in b.restaurants)  # hard constraint kept
+    again, _ = top_up(results + extra, req, tools)
+    assert all(x["name"] != "search_attractions" for x in again)  # enough now, no second top-up
+
+
+def test_over_budget_is_repaired_by_swapping_meals_without_llm() -> None:
+    from datetime import date, time
+
+    from trip_agents.evals.world import world_bundle
+    from trip_agents.graph.costs import plan_total
+    from trip_agents.graph.nodes.itinerary import repair_budget
+    from trip_agents.schemas import Activity, DayPlan, Itinerary, TripRequest
+
+    rb = world_bundle("杭州")
+    pricey = max((r for r in rb.restaurants if "no_spicy" in r.dietary_tags), key=lambda r: r.avg_price_per_person)
+    days = [
+        DayPlan(day_index=i, date=date(2027, 1, 14 + i), theme="t", activities=[
+            Activity(start_time=time(12), end_time=time(13), kind="meal", title=f"午餐 - {pricey.name}", ref_id=pricey.id,
+                     est_cost=pricey.avg_price_per_person * 2),
+            Activity(start_time=time(18), end_time=time(19), kind="meal", title=f"晚餐 - {pricey.name}", ref_id=pricey.id,
+                     est_cost=pricey.avg_price_per_person * 2),
+        ])
+        for i in range(2)
+    ]  # fmt: skip
+    it = Itinerary(hotel_id=None, days=days)
+    req = TripRequest.model_validate(
+        {"hard": {"destination": "杭州", "start_date": date(2027, 1, 14), "days": 2, "budget_total": 1, "travelers": 2,
+                  "dietary_restrictions": ["no_spicy"]}}
+    )  # fmt: skip
+    req.hard.budget_total = plan_total(req, rb, it) * 0.6
+    fixed = repair_budget(req, rb, rb.restaurants, it)
+    assert fixed is not None
+    plan, notes, changed = fixed
+    assert changed
+    assert plan_total(req, rb, plan) <= req.hard.budget_total and notes
+    meals = [a for d in plan.days for a in d.activities]
+    assert all("no_spicy" in rb.restaurant(a.ref_id or "").dietary_tags for a in meals)  # type: ignore[union-attr]
+    assert all(a.est_cost == rb.restaurant(a.ref_id or "").avg_price_per_person * 2 or a.ref_id == pricey.id for a in meals)  # type: ignore[union-attr]
+    swapped = [a.ref_id for a in meals if a.ref_id != pricey.id]
+    assert max(swapped.count(x) for x in swapped) <= 2  # swaps spread over several restaurants
+    req.hard.budget_total = 1  # unreachable -> caller must fall back to re-planning
+    assert repair_budget(req, rb, rb.restaurants, it) is None

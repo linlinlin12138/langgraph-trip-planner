@@ -1,7 +1,7 @@
 """Evaluation dataset: structured constraint combos -> natural-language requests.
 
     uv run python -m trip_agents.evals.dataset --n 200 --seed 42 --rewrite template
-    uv run python -m trip_agents.evals.dataset --n 200 --seed 42 --rewrite llm --provider openai   # costs money
+    # LLM paraphrases: use trip_agents.evals.rewrite (back-checked against gold), not --rewrite llm
 
 Each sample keeps the structured constraints it was generated from (``gold``) as the
 answer key, plus the tools a reasonable agent should use. Difficulty is decided by
@@ -25,13 +25,13 @@ from pydantic import BaseModel
 from trip_agents.config import PROJECT_ROOT
 from trip_agents.evals.world import min_feasible_cost, world_bundle
 from trip_agents.schemas import HardConstraints, SoftPreferences, TripRequest
-from trip_agents.tools.mock_backend import supported_cities
+from trip_agents.tools.mock_backend import _load_all, supported_cities
 
 DATASET_DIR = PROJECT_ROOT / "evals" / "datasets"
 EVAL_TODAY = date(2026, 11, 2)  # fixed "today" so relative dates in requests are reproducible
 
 Difficulty = Literal["easy", "medium", "hard"]
-DIETS = ["vegetarian", "halal", "no_pork", "no_spicy", "no_seafood"]
+DIETS = ["no_spicy", "no_seafood"]
 INTERESTS = ["history", "nature", "museum", "food", "shopping", "nightlife", "culture"]
 
 
@@ -42,9 +42,11 @@ class Sample(BaseModel):
     gold: TripRequest
     expected_tools: list[str]
     request_text: str
-    rewrite: Literal["template", "llm"]
+    rewrite: Literal["template", "llm", "llm_challenge"]  # llm_challenge: evals.challenge, human-reviewed, no back-check
     min_feasible_cost: float
     typical_cost: float
+    # provenance of an LLM rewrite (rewriter / checker models, attempts); see evals/rewrite.py
+    rewrite_info: dict[str, Any] | None = None
 
 
 # ----------------------------------------------------------------------------- constraints
@@ -66,11 +68,17 @@ def _compliant_restaurants(city: str, diet: list[str]) -> int:
 
 def sample_constraints(rng: random.Random, difficulty: Difficulty, infeasible: bool) -> TripRequest:
     city = rng.choice(supported_cities())
-    attractions = world_bundle(city).attractions
     spec: dict[str, Any] = {
         "easy": {"days": (1, 3), "trav": (1, 2), "diet": (0, 0), "must": (0, 0), "int": (0, 1), "budget": (1.6, 2.2)},
         "medium": {"days": (2, 4), "trav": (1, 3), "diet": (0, 1), "must": (0, 1), "int": (1, 2), "budget": (1.15, 1.5)},
-        "hard": {"days": (3, 5), "trav": (2, 4), "diet": (1, 2), "must": (1, 2), "int": (2, 3), "budget": (0.85, 1.05)},
+        "hard": {
+            "days": (3, 5),
+            "trav": (2, 4),
+            "diet": (1, 2),
+            "must": (1, 2),
+            "int": (2, 3),
+            "budget": (1.1, 1.6),
+        },  # hard: x min feasible cost
     }[difficulty]
     days = rng.randint(*spec["days"])
     travelers = rng.randint(*spec["trav"])
@@ -78,7 +86,9 @@ def sample_constraints(rng: random.Random, difficulty: Difficulty, infeasible: b
         diet = rng.sample(DIETS, rng.randint(*spec["diet"]))
         if _compliant_restaurants(city, diet) >= 2:
             break
-    must = [a.name for a in rng.sample(attractions, rng.randint(*spec["must"]))]
+    # must-visit: only the hand-curated landmarks people actually name (not every mosque / mall in the catalog)
+    landmarks = [a["name"] for a in _load_all()[city]["attractions"] if a.get("source", "curated") == "curated"]
+    must = rng.sample(landmarks, rng.randint(*spec["must"]))
     start = EVAL_TODAY + timedelta(days=rng.randint(20, 170))
     soft = SoftPreferences(
         pace=rng.choice(["relaxed", "moderate", "moderate", "packed"]),
@@ -91,6 +101,8 @@ def sample_constraints(rng: random.Random, difficulty: Difficulty, infeasible: b
     req = TripRequest(hard=hard, soft=soft)
     if infeasible:
         budget = min_feasible_cost(req) * rng.uniform(0.4, 0.7)
+    elif difficulty == "hard":  # tight: pricier picks overshoot, so budget checks and revisions matter
+        budget = min_feasible_cost(req) * rng.uniform(*spec["budget"])
     else:
         budget = max(typical_cost(req) * rng.uniform(*spec["budget"]), min_feasible_cost(req) * 1.25)
     req.hard.budget_total = float(max(100, round(budget, -2)))
@@ -108,9 +120,6 @@ def expected_tools(req: TripRequest) -> list[str]:
 _CN = "零一两三四五六七八九十"
 _PHRASES: dict[str, dict[str, Any]] = {
     "diet": {
-        "vegetarian": ["我吃素", "我是素食者"],
-        "halal": ["需要清真餐", "吃清真"],
-        "no_pork": ["不吃猪肉"],
         "no_spicy": ["不能吃辣", "完全吃不了辣"],
         "no_seafood": ["海鲜过敏", "不吃海鲜"],
     },
@@ -137,7 +146,7 @@ def template_rewrite(req: TripRequest, rng: random.Random) -> str:
     h, s = req.hard, req.soft
     options = {
         1: ["我一个人", "我自己"],
-        2: ["我和女朋友", "我和朋友", "我们两个人"],
+        2: ["我和女朋友", "我和一个朋友", "我们两个人"],  # not "我和朋友": could be several friends
         3: ["一家三口", "我们3个人"],
         4: ["我们4个人", "我们四个人"],
     }

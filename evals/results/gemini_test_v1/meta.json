@@ -1,0 +1,25 @@
+{
+ "name": "gemini_test_v1",
+ "date": "2026-11-07T17:04:30",
+ "git_commit": "0cbfc03",
+ "dataset": "evals/datasets/test.jsonl",
+ "split": "test",
+ "n_samples": 140,
+ "difficulty_filter": null,
+ "systems": [
+  "full",
+  "no_revision",
+  "baseline_catalog"
+ ],
+ "repeats": 1,
+ "seed": 42,
+ "provider": "gemini",
+ "model": "gemini-3.8-flash",
+ "thinking_level": "low",
+ "tool_backend": "mock",
+ "judge": {
+  "provider": "openai",
+  "model": "gpt-6.1-sol"
+ },
+ "mock": false
+}

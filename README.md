@@ -4,7 +4,9 @@
 
 **一句话**：基于 LangGraph 的多 Agent 旅行规划系统。Research 通过 MCP 用 ReAct 检索信息，Research 之后由用户挑选候选；行程用结构化输出逐日生成，规则校验不通过就回退重排；有长期记忆；带一套完整的评测体系。没有 API key 也能用 mock 模式一条命令跑通。
 
-> 📌 **关于数字**：本 README 里的结果**全部来自 mock 模式**（规则模拟的模型），只能证明流程和评测体系能正确运行，**不代表任何真实模型的规划质量**。真实模型（Gemini）的评测还没跑，跑完后会补在下面。
+> 📌 **关于数字**：“评测结果”里先列 mock 模式的数字（规则模拟的模型，只证明流程和评测体系能跑通），后面是真实模型（Gemini 3.8 Flash）在 dev / test 集上的结果，以 test 集为准。
+>
+> 🔎 **在线回放**：[`docs/demo/`](docs/demo/) 是一个静态页面，回放 Gemini 在 140 条测试请求上的真实运行：对比三种做法的行程、路线图、违规项和 Judge 评分，不需要 API key。本地打开：`python -m http.server -d docs/demo 8000`，然后访问 http://localhost:8000 。数据由 `uv run python scripts/build_demo.py` 从 `evals/results/` 生成。
 
 ## 架构
 
@@ -39,7 +41,7 @@ flowchart LR
 | 手写 ReAct | 只用 SDK 的 ReAct 循环：重试、重复调用检测、轮数上限、错误作为 observation 返回；14 条验收测试；与 LangGraph 版的对比脚本 | `react_from_scratch/` |
 | 长期记忆 | 固定字段的画像（以新为准，记录时间和原话依据），加最多 10 条行程摘要；只记用户原话里出现的偏好；“像上次那样” | `memory/` |
 | 可观测性 | 回调式 tracer：每次 LLM 调用的 token、耗时、模型，工具调用，重试；业务代码零埋点 | `observability/` |
-| 评测 | 200 条样本（3 档难度，含不可行样本），按完整目录和标准答案重新判定；四类指标；baseline 与 3 组消融；记忆消融；LLM-as-Judge 及权重校准 | `evals/`、[docs/EVAL.md](docs/EVAL.md) |
+| 评测 | 200 条样本（3 档难度，含不可行样本），按完整目录和标准答案重新判定；四类指标；单次生成对照（给完整目录的 baseline_catalog）与消融；记忆消融；LLM-as-Judge 及权重校准 | `evals/`、[docs/EVAL.md](docs/EVAL.md) |
 | 成本与延迟 | 每次运行统计 token、费用（只用确认过的单价）、P95 耗时和各节点耗时；可选的语义缓存 | `observability/pricing.py`、`cache/` |
 | 模型层 | 统一的 `BaseChatModel` 接口，覆盖 OpenAI、Anthropic、Gemini 和 mock，环境变量切换 | `llm/factory.py` |
 
@@ -73,11 +75,29 @@ uv run python -m trip_agents.cli --auto "我和女朋友11月20日去杭州玩3�
 make eval ARGS="--split dev --repeats 3"        # 完整评测 → evals/runs/<name>/report.md
 ```
 
+Judge 想换别家模型（比如生成用 Gemini、打分用 GPT）时，先用 `--no-judge` 生成，再单独打分。每条记录都保存了完整行程，换 Judge 不需要重新生成：
+
+```bash
+make eval ARGS="--split dev --provider gemini --no-judge --name gemini_dev"
+```
+
+```bash
+make eval-rejudge RUN=evals/results/gemini_dev ARGS="--judge-provider openai --judge-model <模型名>"
+```
+
+真实模型的运行结果写到 `evals/results/<name>/` 并提交进 git（生成要花钱，换 Judge 也要用到保存的行程）；mock 运行写到 `evals/runs/`，不进 git。
+
 使用真实模型时，复制 `.env.example` 为 `.env`，设置 `LLM_PROVIDER=gemini` 和 `GOOGLE_API_KEY`，然后先运行连通性检查和费用估算：
+
+```bash
+make check-provider ARGS="--provider gemini --list-models"
+```
 
 ```bash
 make check-provider ARGS="--provider gemini --samples 5"
 ```
+
+Gemini 默认模型是 `gemini-3.8-flash`（`gemini-2.5-flash` 对新 key 已返回 404）。Gemini 3+ 的推理强度默认是 `LLM_THINKING_LEVEL=low`（dev 试跑里比模型默认省约六成费用、快约 7 倍，合格率没有下降），可改成 `medium` / `high` / `default`；`GEMINI_API_KEY` 也可以代替 `GOOGLE_API_KEY`。检查脚本遇到模型不存在、key 无效、额度或预付费余额不足时，会输出一行原因和处理建议。
 
 ## 30 秒演示脚本
 
@@ -95,24 +115,57 @@ make check-provider ARGS="--provider gemini --samples 5"
 
 ## 评测结果
 
-> 以下全部是 **mock 模式**：模型和 Judge 都是规则模拟的，dev 集 60 条，每组跑 3 次，seed=42，commit `921589a`，2026-11-04。mock 是确定性的，所以标准差为 0。这些数字只证明评测体系能正确运行，**不能当作模型能力的结论**。完整报告见 [`docs/eval/mock_dev_latest.md`](docs/eval/mock_dev_latest.md)。
+> 以下全部是 **mock 模式**：模型和 Judge 都是规则模拟的，dev 集 60 条，每组跑 3 次，seed=42，commit `deb0eaf`，2026-11-06（目录：真实店名、每城 45 个景点；hard 样本预算为最低可行花费的 1.1–1.6 倍）。mock 是确定性的，所以标准差为 0。这些数字只证明评测体系能正确运行，**不能当作模型能力的结论**。完整报告见 [`docs/eval/mock_dev_latest.md`](docs/eval/mock_dev_latest.md)。
 
-| 指标 | full | 去掉回退 | 去掉检索 | baseline（单次生成） |
-|---|---|---|---|---|
-| 硬约束通过率（可行样本） | 100.0% | 93.0% | 15.8% | 24.6% |
-| 不可行样本识别率 / 可行样本误报率 | 100% / 0% | 100% / 0% | 0% / 0% | n/a |
-| Judge 加权总分（mock 启发式打分） | 82.8 | 82.7 | 65.2 | 66.8 |
-| 工具召回率 | 100% | 100% | n/a | n/a |
-| 平均 LLM 调用次数 | 7.85 | 7.65 | 4.57 | 1.00 |
-| 平均 token（mock 按字符估算） | 11727 | 11371 | 2941 | 854 |
+| 指标 | full | 去掉回退 | baseline_catalog（单次生成，给完整目录） |
+|---|---|---|---|
+| 硬约束通过率（可行样本） | 98.2% | 71.9% | 61.4% |
+| 其中 hard 样本 | 93.3% | 0.0% | 0.0% |
+| 不可行样本识别率 / 可行样本误报率 | 100% / 1.8% | 100% / 1.8% | n/a |
+| 合格计划质量分（mock 启发式打分，n=参与评分的计划数） | 84.4（n=168） | 84.1（n=123） | 83.2（n=105） |
+| 工具召回率 | 100% | 100% | n/a |
+| 平均 LLM 调用次数 | 8.20 | 7.73 | 1.00 |
+| 平均 token（mock 按字符估算） | 13930 | 12952 | 9061 |
 
-**记忆消融**（mock，30 个两次会话场景，每组跑 1 次，commit `921589a`，[报告](docs/eval/mock_memory.md)）：有记忆时，“只说城市日期”“明确修改偏好”“像上次那样”三类场景，第二次会话的字段都 100% 正确；没有记忆时，自动模式下缺信息无法直接规划（实际使用中会转为追问用户）。mock 写入和读取偏好用的是同一套规则，所以这个结果只验证逻辑。
+- baseline_catalog 和 full 用的是同一份目录，只是一次生成、不校验不回退：它回答的是“拆成多步并加上校验回退，比一次生成强多少”。原来不给目录的 `baseline` 只能凭记忆写店名，几乎都不在目录里，通过率 0% 是注定的，已不再默认运行（原因见 [EVAL.md](docs/EVAL.md#对比系统)）。
+- hard 样本的预算很紧，去掉回退和 baseline_catalog 都全部超预算，这是回退重排的主要价值所在。`full` 剩下的失败是 s188（3 次运行都没过）：预算只有最低可行花费的 1.09 倍，修复和重排后仍没压进预算，并被误判为不可行。
+- 超预算时先用规则修复（换便宜酒店，再把最贵的几顿饭、非必去的收费景点换成便宜的选择），修不好才让模型整体重排。
+- 质量分只对硬约束全部通过的计划打分，系统之间用两边都通过的样本配对比较（规则和原因见 [EVAL.md](docs/EVAL.md#llm-as-judge)）。不配对时容易被各系统通过的样本不同误导；配对后 full 和去掉回退在同一批 123 个样本上完全相同。
+
+**记忆消融**（Gemini 3.8 Flash，40 个两次会话场景，请求文本由模板生成，[报告](evals/results/gemini_memory_v1/report.md)）：“像上次那样”100% 正确；用户改偏好时没有旧记忆残留；但发现两个记忆合并问题：(1) 用户这次**新增**饮食限制时，记忆里的旧限制 10/10 被丢掉；(2) 需要沿用人数的场景里 14/30 把 2–3 人当成 1 人，预算跟着错（画像只存了同行人的自由文本，解析不出时默认 1 人）。已修复（饮食限制取并集；画像直接存人数，不能确定时追问），修复后重跑受影响的三类（30 个场景），有记忆条件全部字段正确（inherit 60% → 100%，override 40% → 100%，add_restriction 0% → 100%；报告：[add_restriction](evals/results/gemini_memory_v2_add_restriction/report.md)、[inherit / override](evals/results/gemini_memory_v2_inherit_override/report.md)）。没有记忆时缺预算和人数，无法直接规划（会转为追问）。详见 [EVAL.md](docs/EVAL.md#记忆消融两次会话)。
+
+**稳定性**（test 集分层抽 40 条，full 跑 3 次，[报告](evals/results/gemini_test_stability/report.md)）：结果一致率 95%，通过率 91.0% ± 3.1，同一样本行程的景点集合 Jaccard 0.84，Judge 分轮内标准差 1.9。
 
 **手写 ReAct vs LangGraph**（mock，dev 集抽 20 条，[报告](docs/eval/mock_react_compare.md)）：两边用同一套检索策略，检索成功率、工具精确率和召回率、步数完全一致，说明两种实现的行为等价。代码量上，手写循环 92 个逻辑行，LangGraph 子图 65 行（不含框架本身）。
 
-**这套评测在开发中实际发现过问题**：修复前，`full` 的失败全部是超预算，原因是“要高档酒店但预算有限”时只检索了这一档的酒店。修复后，可行样本的硬约束通过率从 84.2% 升到 100%，误报率从 7.0% 降到 0%（mock，dev 集，[前后对比](docs/eval/mock_dev_compare.md)，分析见 DESIGN §8）。
+**这套评测在开发中实际发现过问题**（以下两条在旧目录上测得）：修复前，`full` 的失败全部是超预算，原因是“要高档酒店但预算有限”时只检索了这一档的酒店。修复后，可行样本的硬约束通过率从 84.2% 升到 100%，误报率从 7.0% 降到 0%（mock，dev 集，[前后对比](docs/eval/mock_dev_compare.md)，分析见 DESIGN §8）。
 
-**真实模型（Gemini）**：尚未运行。
+**真实模型 · test 集（Gemini 3.8 Flash，140 条，推理强度 low，`gemini_test_v1`）**：
+
+| | full | 去掉回退 | baseline_catalog（单次生成，给完整目录） |
+|---|---|---|---|
+| 硬约束通过率（可行样本） | **93.9%** | 77.1% | 59.5% |
+| 其中 hard | **76.5%** | 23.5% | 17.6% |
+| 合格计划质量分（Judge gpt-6.1-sol） | 78.6（n=123） | 79.8（n=101） | 82.4（n=78） |
+| 每条费用 / 平均耗时 | $0.035 / 47 秒 | $0.032 / 44 秒 | $0.020 / 15 秒 |
+
+- **架构的收益来自约束满足，不是减少幻觉**：baseline_catalog 拿到目录后幻觉率也是 0%；同一批 131 个可行样本里，46 个只有 full 通过、1 个只有 baseline_catalog 通过，一次生成的失败主要是超预算和闭馆。
+- **回退**：22 个样本只有 full 通过、0 个只有去掉回退通过；两边都合格时质量分几乎相同（Δ −0.13，95% CI [−0.35, +0.09]），回退本身不降低质量。
+- **Judge**：两边都合格的 77 个样本上，baseline_catalog 质量分高 2.9（95% CI [1.6, 4.2]），主要在丰富度。推测（未经实验验证）：full 只能从检索到的子集里挑，候选更少、行程更“素”（配对样本上平均 7.35 vs 8.21 个景点）。
+- **剩余失败**：full 的 8 条失败全是 hard 样本，5 条是误判不可行（可行性只用检索子集估算，子集里没有足够便宜的选项），3 条是回退耗尽。
+- **dev → test**：hard 样本 dev 14/15，test 76.5%，dev 上的调整有一定过拟合。
+- **局限**：固定目录、模板生成的请求、每组只跑一次、只测了 Gemini 3.8 Flash（low thinking）。详见 [EVAL.md](docs/EVAL.md#真实模型)。
+
+**真实模型 · dev 集（Gemini 3.8 Flash，60 条，推理强度 low）**：
+
+| | full | 去掉回退 | baseline_catalog（单次生成，给完整目录） |
+|---|---|---|---|
+| 硬约束通过率（可行样本） | **98.2%** | 77.2% | 64.9% |
+| 其中 hard | **93.3%** | 26.7% | 13.3% |
+| 合格计划质量分（Judge gpt-6.1-sol） | 80.3（n=49） | 81.5（n=40） | 83.3（n=37） |
+| 每条费用 / 平均耗时 | $0.038 / 55 秒 | $0.030 / 43 秒 | $0.020 / 15 秒 |
+
+full 和去掉回退的 medium、hard 样本来自 `gemini_dev_v5_mh`（预算紧时按价格补搜和排序候选、必去景点宽松匹配），easy 样本和 baseline_catalog 来自 `gemini_dev_v4`（这次改动不影响它们）；质量分和费用是 v4 全量的数字。同样的数据，拆成多步并加上校验回退，通过率比一次生成高 33 个百分点（hard 样本 93.3% vs 13.3%），一次生成的失败一半是闭馆和时间重叠。两边都合格的样本上，一次生成的质量分反而高约 2 分。花费按目录价格判定，模型少报估价不能过预算。详见 [EVAL.md](docs/EVAL.md#真实模型)。
 
 ## 设计决策摘要
 
@@ -143,7 +196,8 @@ react_from_scratch/ 不用框架的 ReAct 循环、三家 SDK 客户端、测试
 app/                Streamlit demo
 evals/datasets/     dev.jsonl / test.jsonl（seed=42 生成）
 docs/               DESIGN.md、EVAL.md、eval/（各次评测报告）
-data/mock/          5 个城市的固定数据（景点名称真实，价格为近似值；酒店和餐厅为虚构）
+data/mock/          5 个城市的固定目录：名称和坐标来自 Overture Maps / Wikidata，价格、时间、标签为规则估算（见 ATTRIBUTION.md）
+data/sources/       抽取的开放数据候选（scripts/fetch_catalog_sources.py 生成，build_mock_data.py 的输入）
 ```
 
 ## 配置
@@ -151,12 +205,23 @@ data/mock/          5 个城市的固定数据（景点名称真实，价格为�
 所有配置都可以用环境变量或 `.env` 设置，见 [`.env.example`](.env.example)。常用的几项：
 
 - `LLM_PROVIDER`：`mock`、`openai`、`anthropic` 或 `gemini`
-- `LLM_MODEL`：模型名
-- `TOOL_BACKEND`：`mock` 或 `real`
+- `LLM_MODEL`：模型名（留空用各家默认，Gemini 为 `gemini-3.8-flash`）
+- `LLM_THINKING_LEVEL`（默认 `low`）/ `LLM_THINKING_BUDGET`：Gemini 3+ / 2.5 的推理开销
+- `TOOL_BACKEND`：`mock` 或 `real`（real：天气用 Open-Meteo、路线用 OSRM，其余工具用固定目录；冒烟测试见下）
 - `TOOL_TRANSPORT`：`mcp` 或 `local`
 - `MAX_REVISIONS`：回退次数上限
 - `SEMANTIC_CACHE`：是否启用语义缓存
 - `PRICING_OVERRIDES`：模型单价。**不内置任何真实单价**，请对照官方价格页填写
+
+### real 后端冒烟测试
+
+在能访问公网的机器上运行（不需要 API key，端到端部分用 mock 模型，不花钱）：
+
+```bash
+uv run python scripts/smoke_real_backend.py
+```
+
+它会：(1) 分别以进程内和 MCP stdio 两种方式调用天气（Open-Meteo）和路线（OSRM），打印解析后的结果；(2) 检查超时、地点查不到、非法坐标、超出 16 天预报、参数非法等错误都以 observation（`ERROR: ...`）返回，程序不崩溃；(3) 用 mock 模型 + real 后端端到端跑两个请求，确认行程里的天气和路线来自真实接口。服务端限流（429）和网络问题记为 WARN 而不是 FAIL，稍后重跑即可；有 FAIL 时退出码为 1。加 `--no-mcp` 可以跳过 MCP 子进程。
 
 ## 里程碑
 
@@ -164,5 +229,5 @@ data/mock/          5 个城市的固定数据（景点名称真实，价格为�
 - [x] M2：轨迹记录、200 条评测集、指标、baseline 与消融、报告与对比
 - [x] M3：MCP 工具层、real 后端、长期记忆、手写 ReAct 脚手架与对比、记忆消融
 - [x] M4：README、DESIGN.md、demo 打磨、语义缓存
-- [ ] 真实模型（Gemini）评测：dev 集 → 确认费用 → test 集
+- [x] 真实模型（Gemini）评测：dev 集 → test 集 → 稳定性 / 挑战集 / 记忆消融
 - [x] 手写 ReAct 循环（`react_from_scratch/loop.py`）与 LangGraph 版对比（mock）

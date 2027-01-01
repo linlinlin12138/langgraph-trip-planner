@@ -1,4 +1,4 @@
-.PHONY: install test lint typecheck check demo cli mock-data eval eval-dataset eval-compare eval-memory test-react compare-react mcp-server check-provider
+.PHONY: challenge install test lint typecheck check demo cli mock-data eval eval-dataset eval-rewrite eval-compare eval-memory eval-rejudge test-react compare-react mcp-server check-provider
 
 install:
 	uv sync --all-extras
@@ -31,12 +31,25 @@ eval:
 eval-dataset:
 	uv run python -m trip_agents.evals.dataset --n 200 --seed 42 --rewrite template
 
+# LLM paraphrases with back-checks -> evals/datasets/llm/ (rewriter, checker, tested = 3 different providers)
+# make eval-rewrite ARGS="--rewriter-provider anthropic --rewriter-model <m> --checker-provider openai --checker-model <m>"
+eval-rewrite:
+	uv run python -m trip_agents.evals.rewrite $(ARGS)
+
+# challenge set (harder phrasings of 36 test samples): make challenge ARGS="select | rewrite | apply-review | compare <tmpl run> <challenge run>"
+challenge:
+	uv run python -m trip_agents.evals.challenge $(ARGS)
+
 # make eval-compare A=evals/runs/<a> B=evals/runs/<b>
 eval-compare:
 	uv run python -m trip_agents.evals.report $(A) $(B)
 
+# make eval-rejudge RUN=evals/results/<name>   (real-model runs live in evals/results/, mock in evals/runs/) ARGS="--judge-provider openai --judge-model <m>"
+eval-rejudge:
+	uv run python -m trip_agents.evals.rejudge $(RUN) $(ARGS)
+
 eval-memory:
-	uv run python -m trip_agents.evals.memory_eval --n 30 --out docs/eval/mock_memory.md
+	uv run python -m trip_agents.evals.memory_eval --n 40 --out docs/eval/mock_memory.md
 
 # ---- hand-written ReAct ------------------------------------------------------
 test-react:

@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
+
+from trip_agents.schemas._types import LocalTime
 
 ActivityKind = Literal["attraction", "meal", "transit", "rest"]
 
 
 class Activity(BaseModel):
-    start_time: time
-    end_time: time
+    start_time: LocalTime
+    end_time: LocalTime
     kind: ActivityKind
     title: str = Field(min_length=1)
     ref_id: str | None = Field(default=None, description="Id of the attraction / restaurant; required for attraction and meal")
@@ -63,6 +65,10 @@ class BudgetReport(BaseModel):
     budget: float
     min_feasible_cost: float = Field(description="Cheapest plan possible with researched candidates")
     suggestions: list[str] = Field(default_factory=list)
+    # Audit of the model's own cost estimates (total above always uses catalog prices, see graph/costs.py).
+    model_refs_total: float | None = Field(default=None, description="Model est_cost summed over catalog-resolved attractions/meals")
+    catalog_refs_total: float | None = Field(default=None, description="Catalog price of the same activities")
+    model_plan_total: float | None = Field(default=None, description="Lodging + the model's est_cost of every activity")
 
     @property
     def over_by(self) -> float:

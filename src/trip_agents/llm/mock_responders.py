@@ -32,9 +32,6 @@ def cn_to_int(s: str) -> int:
 
 
 _DIET_RULES = [
-    (r"素食|吃素|素食者", "vegetarian"),
-    (r"清真", "halal"),
-    (r"不吃猪肉|不能吃猪肉", "no_pork"),
     (r"不吃辣|不能吃辣|不要辣|怕辣|吃不了辣", "no_spicy"),
     (r"海鲜过敏|不吃海鲜|不能吃海鲜", "no_seafood"),
 ]
@@ -49,7 +46,7 @@ _INTEREST_RULES = [
     (r"夜景|夜生活|酒吧", "nightlife"),
     (r"文化|艺术|寺庙|演出", "culture"),
 ]
-_COMPANION_2 = r"我和(?:女朋友|男朋友|老婆|老公|妻子|丈夫|朋友|对象|爸爸|妈妈|同事)|情侣|两口子|二人"
+_COMPANION_2 = r"我和(?:一[个位])?(?:女朋友|男朋友|老婆|老公|妻子|丈夫|朋友|对象|爸爸|妈妈|同事)|情侣|两口子|二人"
 
 
 def _parse_date(text: str, today: date) -> date | None:
@@ -144,7 +141,7 @@ def respond_extract(messages: list[BaseMessage], ctx: dict[str, Any]) -> dict[st
 
 
 _COMPANION_RULES: list[tuple[str, Callable[[re.Match[str]], str]]] = [
-    (r"我和(女朋友|男朋友|老婆|老公|妻子|丈夫|对象|朋友|同事)", lambda m: m[1]),
+    (r"我和(?:一[个位])?(女朋友|男朋友|老婆|老公|妻子|丈夫|对象|朋友|同事)", lambda m: m[1]),
     (r"一家([三四五])口", lambda m: f"家人（{cn_to_int(m[1])}人）"),
     (r"我们(\d+|[两二三四五六])\s*个人", lambda m: f"同行（{cn_to_int(m[1])}人）"),
     (r"我一个人|独自|我自己", lambda m: "独自"),
@@ -503,6 +500,39 @@ def respond_baseline(messages: list[BaseMessage], ctx: dict[str, Any]) -> dict[s
     days = [naive_day(hard, i, (start + timedelta(days=i)).isoformat(), used) for i in range(int(r.get("days") or 1))]
     hotels = sorted(_catalog(city)["hotels"], key=lambda h: -h["rating"])
     return {"hotel_id": hotels[0]["name"] if hotels and len(days) > 1 else None, "days": days, "summary": ""}
+
+
+def respond_baseline_catalog(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Single shot with the full catalog: read the request, plan every day with the same per-day logic
+    as the Itinerary agent, pick a hotel by preference -- but no budget check, no feedback, no revision."""
+    today = date.fromisoformat(ctx.get("today", date.today().isoformat()))
+    r = extract_request([ctx.get("request_text", "")], today, None)
+    n_days = int(r.get("days") or 1)
+    start = date.fromisoformat(r.get("start_date") or today.isoformat())
+    hard = {
+        "travelers": r.get("travelers", 1), "budget_total": r.get("budget_total") or 0.0,
+        "dietary_restrictions": r.get("dietary_restrictions", []), "must_visit": r.get("must_visit", []),
+    }  # fmt: skip
+    soft = {"pace": r.get("pace") or "moderate", "interests": r.get("interests", [])}
+    tier = r.get("hotel_tier")
+    hotels = sorted(ctx.get("hotels", []), key=lambda h: (tier is not None and h["tier"] != tier, -h["rating"]))
+    hotel = hotels[0] if hotels and n_days > 1 else None
+    rooms = (hard["travelers"] + 1) // 2
+    lodging = hotel["price_per_night"] * (n_days - 1) * rooms if hotel else 0.0
+    per_day = max(0.0, (hard["budget_total"] - lodging) / n_days) if hard["budget_total"] else 1e9
+    days: list[dict[str, Any]] = []
+    for i in range(n_days):
+        used_attr = {a["ref_id"] for d in days for a in d["activities"] if a["kind"] == "attraction"}
+        used_rest = sorted({a["ref_id"] for d in days for a in d["activities"] if a["kind"] == "meal"})
+        visited = {a["name"] for a in ctx.get("attractions", []) if a["id"] in used_attr}
+        day_ctx = {
+            "request": {"hard": hard, "soft": soft}, "day_index": i, "date": (start + timedelta(days=i)).isoformat(),
+            "days_remaining": n_days - i, "attractions": [a for a in ctx.get("attractions", []) if a["id"] not in used_attr],
+            "restaurants": ctx.get("restaurants", []), "used_restaurant_ids": used_rest,
+            "must_visit_remaining": [m for m in hard["must_visit"] if m not in visited], "budget_per_day": per_day, "feedback": [],
+        }  # fmt: skip
+        days.append(respond_plan_day(day_ctx, set()))
+    return {"hotel_id": hotel["id"] if hotel else None, "days": days, "summary": ""}
 
 
 # =========================================================================== judge
