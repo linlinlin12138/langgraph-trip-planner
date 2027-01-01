@@ -24,6 +24,7 @@ p{margin:0 0 10px;max-width:68ch}
 .band{padding-block:clamp(26px,4vw,52px);padding-inline:max(5vw,16px)}
 .wrap{max-width:1180px;margin:0 auto}
 .sea{background:var(--sea)}
+.intro{margin:12px 0 0;padding-left:20px;max-width:68ch}.intro li{margin-bottom:4px}.intro b{font-weight:600}
 .lead{color:var(--soft);font-size:16px;margin-top:8px}
 .figs{display:flex;flex-wrap:wrap;gap:10px 32px;margin-top:14px}
 .fig b{display:block;font-size:clamp(24px,2.6vw,30px);font-weight:800;line-height:1}
@@ -82,7 +83,13 @@ footer p{font-size:14px;color:var(--soft)}
 <header class="band" style="padding-block:clamp(20px,3vw,32px)">
  <div class="wrap">
   <h1>多步拆分 + 校验回退：通过率 59.5% → 93.9%</h1>
-  <p class="lead">LangGraph 多智能体旅行规划。下面是 Gemini 3.8 Flash 在 140 条测试请求上的真实运行回放，页面本身不调用模型。</p>
+  <ul class="intro">
+   <li>用户用一句话说需求，<b>抽取</b>出目的地、日期、人数、预算、饮食限制和必去景点，缺了就追问。</li>
+   <li><b>检索</b>智能体通过 MCP 工具查酒店、景点、餐厅、天气和路线（ReAct），用户可以挑选候选。</li>
+   <li><b>逐天排程</b>，按目录价格核算花费；代码<b>校验</b>预算、开放时间、饮食和必去景点，不通过就回退重排。</li>
+   <li><b>长期记忆</b>记住用户的偏好，下次规划时沿用。</li>
+  </ul>
+  <p class="lead">基于 LangGraph。下面是 Gemini 3.8 Flash 在 140 条测试请求上的真实运行回放，页面本身不调用模型。</p>
   <div class="figs" id="figs"></div>
  </div>
 </header>
