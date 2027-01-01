@@ -25,12 +25,10 @@ SYSTEMS = ("full", "no_revision", "baseline_catalog")
 CITY_FILES = ("bj", "cd", "hz", "sh", "xa")
 # picked by hand: one of each story (see the page); all from the test split
 FEATURED = [
-    ("s165", "回退两次后通过：另外两个系统都超预算、排进了闭馆时间"),
-    ("s097", "只生成一版会排进闭馆时间，回退一次修好；一次生成超预算"),
-    ("s174", "5 天“特种兵”行程，预算只比最低可行花费多 17%，回退两次后通过"),
-    ("s092", "预算明显不够：系统识别为不可行，并告诉用户"),
-    ("s195", "full 的失败：检索子集里没有便宜选项，误判为预算不足"),
-    ("s009", "简单样本：三个系统都通过"),
+    ("s165", "北京 4 天，预算紧：回退两次后通过，另外两种做法都超预算"),
+    ("s097", "成都 4 天：不回退就会排进闭馆时间，回退一次后通过"),
+    ("s092", "预算明显不够：系统识别出来并告诉用户"),
+    ("s195", "完整系统的失败：把可行的预算误判为不够"),
 ]
 
 
@@ -95,7 +93,6 @@ def compact_plan(it: dict[str, Any] | None) -> dict[str, Any] | None:
                     a["title"],
                     a.get("ref_id"),
                     a.get("est_cost", 0),
-                    (a.get("notes") or "")[:60],
                 ]
                 for a in d["activities"]
             ],
@@ -163,65 +160,7 @@ def summary(test: list[RunRecord]) -> dict[str, Any]:
     }  # fmt: skip
     att = M.passing_attractions(by["full"], by["baseline_catalog"])
     out["attractions"] = {k: r2(v) for k, v in att.items()}
-    full = by["full"]
-    feas = [r for r in full if r.feasible_gold]
-    out["agents"] = {
-        "extraction": [sum(all(v for v in r.extraction.values() if v is not None) for r in full), len(full)],
-        "tool_precision": r2(M.summarize(full)["tool_precision"]["mean"], 3),
-        "tool_recall": r2(M.summarize(full)["tool_recall"]["mean"], 3),
-        "tool_calls": sum(r.tool_calls for r in full),
-        "invalid": sum(r.invalid_tool_calls for r in full),
-        "dup": sum(r.duplicate_tool_calls for r in full),
-        "steps": r2(fmean(r.research_steps for r in full), 1),
-        "latency": {
-            k: {"mean": r2(v["mean"] / 1000, 1), "p95": r2(v["p95"] / 1000, 1)}
-            for k, v in M.node_latency(full).items() if (v["mean"] or 0) >= 50
-        },
-        "revisions": dict(sorted(Counter(r.revisions for r in full).items())),
-        "rev_pass": {
-            k: [sum(r.hard_pass for r in feas if r.revisions == k), sum(r.revisions == k for r in feas)]
-            for k in sorted({r.revisions for r in full})
-        },
-        "first_pass": [sum(r.hard_pass for r in by["no_revision"] if r.feasible_gold), sum(r.feasible_gold for r in by["no_revision"])],
-    }  # fmt: skip
     return out
-
-
-def extras(test: list[RunRecord]) -> dict[str, Any]:
-    st = load("gemini_test_stability")
-    stab = M.stability(st)
-    reps = defaultdict(list)
-    for r in st:
-        if r.feasible_gold:
-            reps[r.rep].append(r.hard_pass)
-    mem: dict[str, Any] = {}
-    for run in ("gemini_memory_v1", "gemini_memory_v2_add_restriction", "gemini_memory_v2_inherit_override"):
-        for line in (RES / run / "rows.jsonl").read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
-            if row.get("error") or not row["memory"]:
-                continue
-            v = "v1" if run.endswith("v1") else "v2"
-            mem.setdefault(row["kind"], {}).setdefault(v, []).append(row["all_fields"])
-    memory = {k: {v: [sum(x), len(x)] for v, x in d.items()} for k, d in mem.items()}
-    ch = [r for r in load("gemini_challenge_v1") if r.system == "full"]
-    ids = {r.sample_id for r in ch}
-    tmpl = [r for r in test if r.system == "full" and r.sample_id in ids]
-
-    def rate(rs: list[RunRecord]) -> list[int]:
-        f = [r for r in rs if r.feasible_gold]
-        return [sum(r.hard_pass for r in f), len(f)]
-
-    def ext(rs: list[RunRecord]) -> list[int]:
-        return [sum(all(v for v in r.extraction.values() if v is not None) for r in rs), len(rs)]
-
-    return {
-        "stability": {
-            "agreement": pct(stab["outcome_agreement"]), "jaccard": r2(stab["plan_jaccard"]), "judge_std": r2(stab["judge_std"]),
-            "n": int(stab["n_groups"] or 0), "rep_pass": [pct(fmean(v)) for _, v in sorted(reps.items())],
-        },
-        "memory": memory,
-        "challenge": {"template": {"pass": rate(tmpl), "ext": ext(tmpl)}, "rewritten": {"pass": rate(ch), "ext": ext(ch)}},
-    }  # fmt: skip
 
 
 def main() -> None:
@@ -255,7 +194,6 @@ def main() -> None:
         ],
         "catalog": {k: v for k, v in cat.items() if k in used},
         "summary": summary(test),
-        "extras": extras(test),
     }  # fmt: skip
     keep = {"model", "provider", "judge_model", "judge_provider", "split", "thinking_level", "git_commit", "n_samples", "repeats"}
     out["meta"] = {k: v for k, v in out["meta"].items() if k in keep}
