@@ -4,7 +4,9 @@
 
 **一句话**：基于 LangGraph 的多 Agent 旅行规划系统。Research 通过 MCP 用 ReAct 检索信息，Research 之后由用户挑选候选；行程用结构化输出逐日生成，规则校验不通过就回退重排；有长期记忆；带一套完整的评测体系。没有 API key 也能用 mock 模式一条命令跑通。
 
-> 📌 **关于数字**：本 README 里的结果**全部来自 mock 模式**（规则模拟的模型），只能证明流程和评测体系能正确运行，**不代表任何真实模型的规划质量**。真实模型（Gemini）的评测还没跑，跑完后会补在下面。
+> 📌 **关于数字**：“评测结果”里先列 mock 模式的数字（规则模拟的模型，只证明流程和评测体系能跑通），后面是真实模型（Gemini 3.8 Flash）在 dev / test 集上的结果，以 test 集为准。
+>
+> 🔎 **在线回放**：[`docs/demo/`](docs/demo/) 是一个静态页面，回放 Gemini 在 140 条测试请求上的真实运行：对比三种做法的行程、路线图、违规项和 Judge 评分，不需要 API key。本地打开：`python -m http.server -d docs/demo 8000`，然后访问 http://localhost:8000 。数据由 `uv run python scripts/build_demo.py` 从 `evals/results/` 生成。
 
 ## 架构
 
@@ -227,5 +229,5 @@ uv run python scripts/smoke_real_backend.py
 - [x] M2：轨迹记录、200 条评测集、指标、baseline 与消融、报告与对比
 - [x] M3：MCP 工具层、real 后端、长期记忆、手写 ReAct 脚手架与对比、记忆消融
 - [x] M4：README、DESIGN.md、demo 打磨、语义缓存
-- [ ] 真实模型（Gemini）评测：dev 集 → 确认费用 → test 集
+- [x] 真实模型（Gemini）评测：dev 集 → test 集 → 稳定性 / 挑战集 / 记忆消融
 - [x] 手写 ReAct 循环（`react_from_scratch/loop.py`）与 LangGraph 版对比（mock）
