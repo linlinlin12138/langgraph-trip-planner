@@ -17,16 +17,16 @@
 html,body{margin:0}
 body{background:var(--land);color:var(--ink);font:16px/1.55 Overpass,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
 h1,h2,h3{line-height:1.1;margin:0}
-h1{font-size:clamp(30px,4.4vw,48px);font-weight:800;max-width:22ch}
+h1{font-size:clamp(22px,2.6vw,30px);font-weight:800}
 h2{font-size:clamp(24px,3vw,34px);font-weight:800;margin-bottom:14px}
 h3{font-size:18px;font-weight:800;margin-bottom:6px}
 p{margin:0 0 10px;max-width:68ch}
 .band{padding-block:clamp(26px,4vw,52px);padding-inline:max(5vw,16px)}
 .wrap{max-width:1180px;margin:0 auto}
 .sea{background:var(--sea)}
-.lead{color:var(--soft);font-size:17px;margin-top:12px}
-.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:20px}
-.fig b{display:block;font-size:clamp(32px,4vw,46px);font-weight:800;line-height:1}
+.lead{color:var(--soft);font-size:16px;margin-top:8px}
+.figs{display:flex;flex-wrap:wrap;gap:10px 32px;margin-top:14px}
+.fig b{display:block;font-size:clamp(24px,2.6vw,30px);font-weight:800;line-height:1}
 .fig span{color:var(--soft);font-size:14px}
 .fig.hot b{color:var(--route)}
 .sub{color:var(--soft);font-size:14px}
@@ -79,9 +79,9 @@ footer p{font-size:14px;color:var(--soft)}
 </style>
 </head>
 <body>
-<header class="band">
+<header class="band" style="padding-block:clamp(20px,3vw,32px)">
  <div class="wrap">
-  <h1>同样的数据，拆成多步再加校验回退，通过率从 59.5% 升到 93.9%</h1>
+  <h1>多步拆分 + 校验回退：通过率 59.5% → 93.9%</h1>
   <p class="lead">LangGraph 多智能体旅行规划。下面是 Gemini 3.8 Flash 在 140 条测试请求上的真实运行回放，页面本身不调用模型。</p>
   <div class="figs" id="figs"></div>
  </div>
